@@ -1,0 +1,126 @@
+---
+title: Urban Heat at the Olympics
+author: Erin Yang
+---
+
+# How Hot are the Olympics?
+
+[Github Repository](https://github.com/cloover7/urban-heat-olympics)
+
+# About
+
+![Exposition Park model](https://www.archpaper.com/wp-content/uploads/2024/11/Exposition-Park-Image-3.jpg)
+
+The 2028 Summer Olympics are taking place in LA, a place famous for its high temperatures. Due to the strenuous nature of Olympics events, the heat is a major concern. Built areas already get hotter than green spaces due to a lack of shade from foliage as well as the reflective nature of building materials. In this project, we zoom in to specific Olympics stadiums and facilities to compare their surface temperature to LA's average.
+
+## Highlights
+
+- STAC catalog searching
+
+- raster transformation 
+
+- raster algebra
+
+## About the Data
+
+## References
+
+# Data Analysis
+
+## Data Preparation
+
+```{python}
+# load packages
+import numpy as np
+import pandas as pd
+import geopandas as gpd
+import xarray as xr
+import rioxarray as rioxr
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+import os
+
+from shapely import box
+
+import pystac_client
+import planetary_computer
+
+from IPython.display import Image
+
+from shapely.geometry import shape   # Move import to an adequate place
+
+```
+
+```{python}
+# load data
+facilities = pd.read_csv('data/la28-facilities.csv')
+facilities = gpd.GeoDataFrame(
+    facilities,
+    geometry=gpd.points_from_xy(facilities["lon"], facilities["lat"]),
+    crs="EPSG:4326",
+)
+
+urban_areas = gpd.read_file(os.path.join('data',
+                                    'tl_2026_us_uac20',
+                                    'tl_2026_us_uac20.shp')
+                                    )
+
+```
+
+```{python}
+urban_areas.head()
+```
+
+```{python}
+la = urban_areas[urban_areas['NAME20'] == 'Los Angeles--Long Beach--Anaheim, CA']
+```
+
+```{python}
+# Create list of bounding box coords for search in 4326 CRS
+la_bbox = list(la.to_crs('epsg:4326')
+                       .total_bounds
+                       )
+la_bbox
+```
+
+```{python}
+# Open MPC data catalog
+catalog = pystac_client.Client.open(
+    "https://planetarycomputer.microsoft.com/api/stac/v1",
+    modifier=planetary_computer.sign_inplace,
+)
+
+# Search MPC catalog
+time_range = "2026-06-01/2026-09-30"
+
+search = catalog.search(
+    collections="landsat-c2-l2",
+    bbox=la_bbox,
+    datetime=time_range,
+    query={'eo:cloud_cover': {'lt': 10}},
+)
+items = search.item_collection()
+
+# Retrieve search items
+items = search.item_collection()
+print(f"Returned {len(items)} Items")
+items
+```
+
+```{python}
+facilities_4326 = facilities.to_crs('epsg:4326')
+
+for item in items:
+    footprint = shape(item.geometry)
+    print(item.id,
+          item.properties['eo:cloud_cover'],
+          'covers all facilities:', facilities_4326.within(footprint).all())
+```
+
+This converts the CRS of our facilities data to epsg 4326. Then for each item in the stack of LA satellite imagery we obtained from our catalog search, the for loop prints the item ID, the percentage cloud cover, and whether all of our facilities are contained in that tile.
+
+Based on the output, we want to choose a tile that covers all facilities and has minimal cloud cover. I am choosing tile 'LC08_L2SP_041036_20260821_02_T1' as it covers all facilities and has the lowest cloud cover at 0.21%.
+
+```{python}
+item = items[10]
+```
