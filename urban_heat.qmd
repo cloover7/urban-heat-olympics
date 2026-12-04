@@ -1,6 +1,7 @@
 ---
 title: Urban Heat at the Olympics
 author: Erin Yang
+format: html
 ---
 
 # How Hot are the Olympics?
@@ -108,6 +109,7 @@ items
 ```
 
 ```{python}
+# convert crs of facilities
 facilities_4326 = facilities.to_crs('epsg:4326')
 
 for item in items:
@@ -122,5 +124,140 @@ This converts the CRS of our facilities data to epsg 4326. Then for each item in
 Based on the output, we want to choose a tile that covers all facilities and has minimal cloud cover. I am choosing tile 'LC08_L2SP_041036_20260821_02_T1' as it covers all facilities and has the lowest cloud cover at 0.21%.
 
 ```{python}
+# select 11th item
 item = items[10]
+```
+
+# Access Temperature Raster
+
+```{python}
+# access temperature data
+temp = rioxr.open_rasterio(item.assets['lwir11'].href, masked=True)
+```
+
+```{python}
+# Remove length 1 dimension (band) and its coordinate
+temp = temp.squeeze('band', drop=True)
+```
+
+```{python}
+# ensure crs are the same
+la = la.to_crs(temp.rio.crs)
+facilities = facilities.to_crs(temp.rio.crs)
+assert la.crs == temp.rio.crs
+assert facilities.crs == temp.rio.crs
+```
+
+```{python}
+# plot temp data
+
+fig, ax = plt.subplots()
+temp.plot(ax = ax)
+la.plot(ax=ax, color='none', edgecolor='black')
+facilities.plot(ax=ax, color='red')
+
+ax.set_title('LA temperature and Olympics Facilities')
+plt.show()
+```
+
+# Convert to Celsius
+
+```{python}
+# check no data value
+print('No-data value: ', temp.rio.nodata)
+```
+
+```{python}
+# check scale and offset
+item.assets['lwir11'].extra_fields['raster:bands']
+```
+
+
+```{python}
+# convert temp to Celsius
+temp_c = temp * 0.00341802 + 149 - 273.15
+```
+
+
+```{python}
+temp_clip_c = (temp_c.rio.clip_box(*la.total_bounds)
+                 .rio.clip(la.geometry)
+                 )
+
+temp_clip_c.plot()
+```
+
+# Facilities vs Urban Area
+
+1. calculate avg for total area
+2. make buffer for 1 facility
+3. take avg within buffer
+4. find dif btwn avgs
+5. apply to all facilities, store in df
+
+```{python}
+# average temp in la
+la_avg_temp = np.mean(temp_clip_c)
+```
+
+```{python}
+# make buffer for first facility
+facilities_m = facilities.to_crs("EPSG:32611")
+buffer1 = facilities_m.iloc[[0]].buffer(500)
+
+# calculate avg temp in buffer 
+buffer1_temp = temp_clip_c.rio.clip(buffer1.geometry)
+buffer1_avg_temp = np.mean(buffer1_temp)
+```
+
+```{python}
+# calculate difference
+temp_dif = buffer1_avg_temp - la_avg_temp
+
+# extract value to go in df
+temp_dif_item = temp_dif.item()
+temp_dif_item
+```
+
+Applying to all items in facilities
+
+```{python}
+# iterate for all facilities
+diff_from_urban_c = []
+facilities_m = facilities.to_crs("EPSG:32611")
+
+for i in np.arange(0, 19):   
+    buffer = facilities_m.iloc[[i]].buffer(500)
+
+    # calculate avg temp in buffer 
+    buffer_temp = temp_clip_c.rio.clip(buffer.geometry)
+    buffer_avg_temp = np.mean(buffer_temp)
+
+    # calculate difference
+    temp_dif = buffer_avg_temp - la_avg_temp
+
+    # extract value to go in df
+    temp_dif_item = temp_dif.item()
+    diff_from_urban_c.append(temp_dif_item)
+
+```
+
+
+```{python}
+# append results to a dataframe
+results = pd.DataFrame({"facility": facilities['facility'], "diff_from_urban_c": diff_from_urban_c})
+```
+
+# Difference Plot
+
+```{python}
+plot_data = results.set_index('facility').sort_values('diff_from_urban_c')
+colors = ['tab:red' if d > 0 else 'tab:blue' for d in plot_data['diff_from_urban_c']]
+
+ax = plot_data['diff_from_urban_c'].plot.barh(figsize=(7, 7), color=colors)
+ax.axvline(0, color='black', linewidth=0.8)
+ax.set_xlabel(f'Mean surface temperature within 500 m minus urban average ({la_avg_temp:.1f} °C)')
+ax.set_ylabel('')
+ax.set_title('Surface temperature around LA28 facilities\nAug 21, 2026, 04:10:36')
+plt.show()
 ```
