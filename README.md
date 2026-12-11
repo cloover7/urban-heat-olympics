@@ -13,10 +13,9 @@ The 2028 Summer Olympics are taking place in LA, a place famous for its high tem
 urban-heat-olympics
 │   README.md
 |   urban_heat.ipynb
+|   urban_heat.html
 |   .gitignore
-└── data  
-    │   tl_2026_us_uac20
-    └── la28-facilities.csv
+└── LICENSE
 ```
 
 ## Data
